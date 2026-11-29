@@ -4,6 +4,7 @@ import android.content.Context;
 
 import com.wireguard.android.backend.BackendException;
 import com.wireguard.android.backend.GoBackend;
+import com.wireguard.android.backend.Statistics;
 import com.wireguard.android.backend.Tunnel;
 import com.wireguard.config.Config;
 import com.wireguard.crypto.Key;
@@ -80,6 +81,27 @@ final class WgEngine implements WarpController.Engine {
             throw new Exception("the tunnel could not start (" + e.getReason() + ")", e);
         } finally {
             busy = false;
+        }
+    }
+
+    /** The tunnel's counters: {received, sent, last handshake in epoch milliseconds (0 = none)}; null when they cannot be read. */
+    @Override
+    public long[] stats() {
+        try {
+            GoBackend b;
+            synchronized (this) {
+                b = backend;
+            }
+            if (b == null) return null;
+            Statistics st = b.getStatistics(tunnel);
+            long last = 0;
+            for (Key k : st.peers()) {
+                Statistics.PeerStats ps = st.peer(k);
+                if (ps != null && ps.latestHandshakeEpochMillis() > last) last = ps.latestHandshakeEpochMillis();
+            }
+            return new long[]{st.totalRx(), st.totalTx(), last};
+        } catch (Throwable t) {
+            return null;
         }
     }
 

@@ -10,8 +10,8 @@ android {
         applicationId 'app.novaplay.modern'
         minSdk 26
         targetSdk 34
-        versionCode 6
-        versionName '2.1.0'
+        versionCode 7
+        versionName '2.1.1'
 
         // the WireGuard engine ships a native library per processor type; phones are ARM
         ndk {

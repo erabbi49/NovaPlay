@@ -9,11 +9,13 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInfo;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
@@ -44,6 +46,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Locale;
@@ -140,6 +143,59 @@ public class MainActivity extends Activity {
         @Override
         public void changed() {
             pushWarp();
+        }
+
+        /** One line for the WARP log: app version, phone, which network, another VPN, the DNS servers in use. */
+        @Override
+        @SuppressWarnings("deprecation")
+        public String info() {
+            StringBuilder sb = new StringBuilder("NovaPlay ");
+            try {
+                PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+                sb.append(pi.versionName);
+            } catch (Throwable ignored) {
+                sb.append('?');
+            }
+            sb.append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(", Android ")
+                    .append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(')');
+            try {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) {
+                    Network act = cm.getActiveNetwork();
+                    NetworkCapabilities nc = act == null ? null : cm.getNetworkCapabilities(act);
+                    String kind = "none";
+                    if (nc != null) {
+                        if (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) kind = "Wi-Fi";
+                        else if (nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) kind = "mobile data";
+                        else if (nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) kind = "ethernet";
+                        else if (nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) kind = "VPN";
+                        else kind = "other";
+                    }
+                    sb.append(", network: ").append(kind);
+                    boolean vpn = false;
+                    for (Network n : cm.getAllNetworks()) {
+                        NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                        if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) vpn = true;
+                    }
+                    sb.append(", other VPN: ").append(vpn ? "yes" : "no");
+                    LinkProperties lp = act == null ? null : cm.getLinkProperties(act);
+                    if (lp != null) {
+                        sb.append(", DNS:");
+                        int count = 0;
+                        for (InetAddress a : lp.getDnsServers()) {
+                            if (count++ >= 3) break;
+                            sb.append(' ').append(a.getHostAddress());
+                        }
+                        if (Build.VERSION.SDK_INT >= 28 && lp.isPrivateDnsActive()) {
+                            String pn = lp.getPrivateDnsServerName();
+                            sb.append(" (private DNS: ").append(pn == null ? "automatic" : pn).append(')');
+                        }
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // the rest is still useful
+            }
+            return sb.toString();
         }
     };
 
@@ -598,6 +654,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String warpLog() {
             return WarpLog.dump();
+        }
+
+        /** Checks what this network lets through (names, TCP, QUIC) and writes it to the WARP log. */
+        @JavascriptInterface
+        public void warpCheck() {
+            try {
+                warp(MainActivity.this).checkNetwork();
+            } catch (RuntimeException e) {
+                WarpLog.add("warpCheck: " + WarpController.describe(e));
+            }
         }
 
         @JavascriptInterface

@@ -466,18 +466,26 @@
     return '<button class="row" data-set="warp">' + ic('shield') + '<span class="rt">Cloudflare WARP (1.1.1.1)<small>' + esc(warpSub(w)) + '</small></span><i class="sw' + (w.wanted ? ' on' : '') + '"></i></button>' +
       '<button class="row" data-set="warpmore">' + ic('history') + '<span class="rt">WARP details<small>Log, whole-phone mode, reset</small></span><span class="rv">' + esc(WARP_TXT[w.state] || '') + '</span></button>';
   }
+  /* everything the person pastes in the chat when WARP does not connect: state, mode, then the shell's log */
+  function warpText() {
+    var w = warpInfo(), log = ''; try { log = N && N.warpLog ? N.warpLog() : ''; } catch (e) {}
+    log = log || 'Nothing yet. Turn WARP on, then open this again.';
+    if (!w) return 'NovaPlay WARP log\n\n' + log;
+    return 'NovaPlay WARP log\nstate: ' + w.state + (w.msg ? ' (' + w.msg + ')' : '') + '\nmode: ' + (w.all ? 'whole phone' : 'NovaPlay only') + (w.port ? '\nport: ' + w.port : '') + '\n\n' + log;
+  }
   function warpSheet() {
     var w = warpInfo(); if (!w) return;
-    var log = ''; try { log = N.warpLog ? N.warpLog() : ''; } catch (e) {}
-    log = log || 'Nothing yet. Turn WARP on, then open this again.';
-    var text = 'NovaPlay WARP log\nstate: ' + w.state + (w.msg ? ' (' + w.msg + ')' : '') + '\nmode: ' + (w.all ? 'whole phone' : 'NovaPlay only') + (w.port ? '\nport: ' + w.port : '') + '\n\n' + log;
-    sheet('Cloudflare WARP', [
-      { icon: 'refresh', label: w.state === 'on' ? 'Reconnect' : 'Turn on / try again', fn: function () { if (N && N.warpRetry) { N.warpRetry(); toast('Connecting WARP…'); } else if (N && N.warpSet) { N.warpSet(true); toast('Connecting WARP…'); } } },
+    var rows = [
+      { icon: 'refresh', label: w.state === 'on' ? 'Reconnect' : 'Turn on / try again', fn: function () { if (N && N.warpRetry) { N.warpRetry(); toast('Connecting WARP…'); } else if (N && N.warpSet) { N.warpSet(true); toast('Connecting WARP…'); } } }
+    ];
+    if (N && N.warpCheck) rows.push({ icon: 'search', label: 'Run network check', sub: 'Tests what this network lets through. The result is added to the log below', keep: true, fn: function () { N.warpCheck(); toast('Checking the network… about 10 seconds'); } });
+    rows.push(
       { icon: 'shield', label: 'Cover the whole phone', sub: w.all ? 'On: other apps and downloads use WARP too (like the 1.1.1.1 app)' : 'Off: only NovaPlay uses WARP. Turn on if downloads fail', toggle: !!w.all, fn: function () { if (N && N.warpAll) { N.warpAll(!w.all); toast(w.all ? 'WARP now covers only NovaPlay' : 'WARP now covers the whole phone'); } } },
-      { icon: 'share', label: 'Copy log', sub: 'Then paste it in the chat', keep: true, fn: function () { if (N && N.copy) { N.copy(text); toast('Log copied'); } else if (N && N.share) N.share(text); } },
-      { icon: 'share', label: 'Share log', fn: function () { if (N && N.share) N.share(text); else toast('Sharing isn’t available here'); } },
+      { icon: 'share', label: 'Copy log', sub: 'Then paste it in the chat', keep: true, fn: function () { var t = warpText(); if (N && N.copy) { N.copy(t); toast('Log copied'); } else if (N && N.share) N.share(t); } },
+      { icon: 'share', label: 'Share log', fn: function () { var t = warpText(); if (N && N.share) N.share(t); else toast('Sharing isn’t available here'); } },
       { icon: 'trash', label: 'Reset WARP account', sub: 'This phone registers with Cloudflare again next time', fn: function () { if (N && N.warpForget) { N.warpForget(); toast('WARP account reset'); } } }
-    ], '<pre class="vlog">' + esc(text) + '</pre>');
+    );
+    sheet('Cloudflare WARP', rows, '<pre class="vlog">' + esc(warpText()) + '</pre>');
   }
   function warpOn() { if (N && N.warpSet) { N.warpSet(true); toast('Turning WARP on…'); } }
   /* the shell tells the page whenever the WARP state changes */
@@ -485,6 +493,8 @@
     if (!st) return;
     var prev = S.warp; S.warp = st.state;
     var box = $('#warpRows'); if (box && S.route.name === 'settings') box.innerHTML = warpRows();
+    var vl = $('#sheetwrap.open .vlog'), vt = $('#sheetwrap.open .st');
+    if (vl && vt && vt.textContent === 'Cloudflare WARP') vl.textContent = warpText(); /* the details sheet is open: show the newest log lines */
     if (st.state === prev) return;
     var pe = $('#perr'), perr = pe && pe.classList.contains('on') && S.perr;
     if (st.state === 'on') {

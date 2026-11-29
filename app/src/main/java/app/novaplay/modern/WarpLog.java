@@ -11,8 +11,8 @@ import java.util.Locale;
  * account tokens never are.
  */
 final class WarpLog {
-    private static final int MAX_LINES = 80;
-    private static final int MAX_LEN = 220;
+    private static final int MAX_LINES = 200;
+    private static final int MAX_LEN = 260;
     private static final ArrayDeque<String> LINES = new ArrayDeque<String>();
     private static final SimpleDateFormat CLOCK = new SimpleDateFormat("HH:mm:ss", Locale.US);
 

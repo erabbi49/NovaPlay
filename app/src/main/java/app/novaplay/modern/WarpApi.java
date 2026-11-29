@@ -8,20 +8,40 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateParsingException;
+import java.security.cert.X509Certificate;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
@@ -111,6 +131,7 @@ final class WarpApi {
     /** Registers a phone whose WireGuard public key is [publicKey] (base64). */
     static Registration register(String publicKey) throws IOException {
         IOException last = null;
+        boolean answered = false; // some answer came back (an HTTP code, or text that was no use), not only failed connections
         StringBuilder why = new StringBuilder();
         for (Client c : CLIENTS) {
             WarpLog.add("registering with Cloudflare (" + c.version + ")");
@@ -118,19 +139,42 @@ final class WarpApi {
                 Registration r = registerWith(c, publicKey);
                 WarpLog.add(c.version + ": registered; server " + r.endpoint + ", ports " + portsText(r.ports));
                 return r;
+            } catch (NoConnection e) {
+                last = e;
+                WarpLog.add(c.version + ": " + e.getMessage());
+                if (why.length() > 0) why.append("; ");
+                why.append(c.version).append(": ").append(e.getMessage());
             } catch (IOException e) {
                 last = e;
+                answered = true;
                 WarpLog.add(c.version + ": " + e.getMessage());
                 if (why.length() > 0) why.append("; ");
                 why.append(c.version).append(": ").append(e.getMessage());
             }
         }
-        throw new IOException("Cloudflare did not accept the registration (" + why + ")", last);
+        throw new IOException((answered ? "Cloudflare did not accept the registration (" : "Could not reach Cloudflare's registration service (") + why + ")", last);
+    }
+
+    /** The request got no answer at all: no connection, no name, a time-out, a handshake that failed. */
+    private static final class NoConnection extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        NoConnection(IOException cause) {
+            super(cause.getClass() == IOException.class && cause.getMessage() != null ? cause.getMessage() : brief(cause), cause);
+        }
+    }
+
+    private static Response sendOrNoConnection(String method, String url, Client c, String bearer, String json) throws IOException {
+        try {
+            return send(method, url, c, bearer, json);
+        } catch (IOException e) {
+            throw new NoConnection(e);
+        }
     }
 
     private static Registration registerWith(Client c, String publicKey) throws IOException {
         String base = baseUrl + "/" + c.version + "/reg";
-        Response r = send("POST", base, c, null, requestBody(c, publicKey));
+        Response r = sendOrNoConnection("POST", base, c, null, requestBody(c, publicKey));
         if (r.code != 200 && r.code != 201) throw new IOException("HTTP " + r.code + excerpt(r.text));
         JSONObject root = parseObject(r.text);
         Registration reg = fromAnswer(root, null, null);
@@ -140,7 +184,7 @@ final class WarpApi {
         String token = root.optString("token", "");
         if (WarpAccount.validId(id) && !id.isEmpty() && WarpAccount.validId(token) && !token.isEmpty()) {
             WarpLog.add(c.version + ": the answer had no settings; asking for them");
-            Response g = send("GET", base + "/" + id, c, token, null);
+            Response g = sendOrNoConnection("GET", base + "/" + id, c, token, null);
             if (g.code != 200) throw new IOException("HTTP " + g.code + " when asking for the settings" + excerpt(g.text));
             reg = fromAnswer(parseObject(g.text), id, token);
             if (reg != null) return reg;
@@ -303,19 +347,326 @@ final class WarpApi {
         }
     }
 
+    /* ---------- why can't Cloudflare be reached? ---------- */
+
+    /** Names the network check looks up. Tests point these at local sockets. */
+    static volatile String[] checkHosts = {"api.cloudflareclient.com", "engage.cloudflareclient.com"};
+    /** "host:port" pairs the network check connects to over TCP. */
+    static volatile String[] tcpTargets = {"api.cloudflareclient.com:443", "1.1.1.1:443", "162.159.198.1:443"};
+    /** "host:port" pairs the network check sends a QUIC probe to over UDP (1.1.1.1 is the plain Cloudflare web address). */
+    static volatile String[] quicTargets = {"1.1.1.1:443", "162.159.198.1:443"};
+    /** Sites the network check looks at the way the app does (name, then a TLS handshake), to see how a block on them works. */
+    static volatile String[] siteHosts = {"www.eporner.com"};
+    /** The port of those sites (tests point it at a local server). */
+    static volatile int sitePort = 443;
+    /** How long connecting and the TLS handshake may take, each, in milliseconds (tests make it short). */
+    static volatile int tlsStepMs = 4000;
+
+    private static final ExecutorService CHECKS = Executors.newCachedThreadPool(new ThreadFactory() {
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "nova-warp-check");
+            t.setDaemon(true);
+            return t;
+        }
+    });
+
+    /** Runs [c] on its own thread and gives up waiting after [ms] (a lookup that hangs must not hold the connection up). */
+    static <T> T within(long ms, Callable<T> c) throws Exception {
+        Future<T> f = CHECKS.submit(c);
+        try {
+            return f.get(ms, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            f.cancel(true);
+            throw e;
+        } catch (ExecutionException e) {
+            Throwable t = e.getCause();
+            if (t instanceof Exception) throw (Exception) t;
+            throw e;
+        }
+    }
+
+    /**
+     * Writes what this network lets through to the log: whether the names resolve, whether Cloudflare's addresses answer
+     * over TCP, and whether the UDP port that carries the newer WARP protocol (QUIC on 443) answers. This is what tells a
+     * blocked network from a broken app when the connection does not come up. Never throws.
+     */
+    static void diagnose() {
+        WarpLog.add("network check:");
+        try {
+            // All the checks run at the same time, so a network that answers nothing costs about 10 seconds, not minutes.
+            final List<String> names = new ArrayList<String>();
+            final List<Future<String>> results = new ArrayList<Future<String>>();
+            for (final String h : checkHosts) queue(names, results, "  dns " + h + ": ", () -> dnsCheck(h));
+            for (final String t : tcpTargets) queue(names, results, "  tcp " + t + ": ", () -> tcpCheck(t));
+            for (final String t : quicTargets) queue(names, results, "  quic " + t + ": ", () -> quicCheck(t));
+            for (final String h : siteHosts) {
+                queue(names, results, "  site dns " + h + ": ", () -> dnsCheck(h));
+                queue(names, results, "  site doh " + h + ": ", () -> dohCheck(h));
+                queue(names, results, "  site tls " + h + ", phone DNS: ", () -> tlsCheck(h, false));
+                queue(names, results, "  site tls " + h + ", DoH: ", () -> tlsCheck(h, true));
+            }
+            for (int i = 0; i < results.size(); i++) {
+                String line;
+                try {
+                    line = results.get(i).get(15, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt(); // the caller is being stopped: say so and stop waiting
+                    WarpLog.add(names.get(i) + "stopped");
+                    for (Future<String> f : results) f.cancel(true);
+                    return;
+                } catch (TimeoutException e) {
+                    line = "no result in 15 s";
+                } catch (ExecutionException e) {
+                    line = "failed (" + e.getCause().getClass().getSimpleName() + ")";
+                }
+                WarpLog.add(names.get(i) + line);
+            }
+        } catch (RuntimeException e) {
+            WarpLog.add("  the check itself failed (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    private static void queue(List<String> names, List<Future<String>> results, String name, Callable<String> c) {
+        names.add(name);
+        results.add(CHECKS.submit(c));
+    }
+
+    private static long msSince(long t0) {
+        return (System.nanoTime() - t0) / 1000000L;
+    }
+
+    static String dnsCheck(final String host) {
+        long t0 = System.nanoTime();
+        try {
+            InetAddress[] a = within(4000, new Callable<InetAddress[]>() {
+                @Override
+                public InetAddress[] call() throws Exception {
+                    return InetAddress.getAllByName(host);
+                }
+            });
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < a.length && i < 3; i++) sb.append(i == 0 ? "" : ", ").append(a[i].getHostAddress());
+            return sb + " (" + msSince(t0) + " ms)";
+        } catch (TimeoutException e) {
+            return "no answer in 4 s";
+        } catch (Exception e) {
+            return "failed (" + e.getClass().getSimpleName() + ")";
+        }
+    }
+
+    static String tcpCheck(String target) {
+        final String host = hostPart(target);
+        final int port = portPart(target);
+        long t0 = System.nanoTime();
+        try {
+            String ip = within(5000, new Callable<String>() {
+                @Override
+                public String call() throws Exception {
+                    InetAddress a = InetAddress.getByName(host);
+                    Socket s = new Socket();
+                    try {
+                        s.connect(new InetSocketAddress(a, port), 3000);
+                    } finally {
+                        try {
+                            s.close();
+                        } catch (IOException ignored) {
+                            // nothing to do
+                        }
+                    }
+                    return a.getHostAddress();
+                }
+            });
+            return "connected to " + ip + " (" + msSince(t0) + " ms)";
+        } catch (TimeoutException e) {
+            return "no answer in 5 s";
+        } catch (Exception e) {
+            return "failed (" + e.getClass().getSimpleName() + ")";
+        }
+    }
+
+    /**
+     * Sends a QUIC packet with a version number nobody speaks. A QUIC server has to answer that with a "version
+     * negotiation" packet (RFC 9000, section 6), which makes it a way to see whether UDP to a QUIC server gets through
+     * without any handshake. No answer can also mean the server ignores such packets, so it is read next to the others.
+     */
+    static String quicCheck(String target) {
+        final String host = hostPart(target);
+        long t0 = System.nanoTime();
+        DatagramSocket s = null;
+        try {
+            InetAddress a = within(4000, new Callable<InetAddress>() {
+                @Override
+                public InetAddress call() throws Exception {
+                    return InetAddress.getByName(host);
+                }
+            });
+            byte[] p = new byte[1200];
+            new Random().nextBytes(p);
+            p[0] = (byte) (0xC0 | (p[0] & 0x0F)); // long header, fixed bit set
+            p[1] = 0x1a;
+            p[2] = 0x2a;
+            p[3] = 0x3a;
+            p[4] = 0x4a;
+            p[5] = 8; // destination connection id: 8 bytes
+            p[14] = 8; // source connection id: 8 bytes
+            s = new DatagramSocket();
+            s.setSoTimeout(2500);
+            s.send(new DatagramPacket(p, p.length, a, portPart(target)));
+            byte[] buf = new byte[1500];
+            DatagramPacket in = new DatagramPacket(buf, buf.length);
+            s.receive(in);
+            boolean vn = in.getLength() >= 7 && (buf[0] & 0x80) != 0 && buf[1] == 0 && buf[2] == 0 && buf[3] == 0 && buf[4] == 0;
+            return (vn ? "answered (version negotiation" : "answered (" + in.getLength() + " bytes, not a version negotiation") + ", " + msSince(t0) + " ms)";
+        } catch (SocketTimeoutException e) {
+            return "no answer in 2.5 s";
+        } catch (TimeoutException e) {
+            return "no answer to the name lookup in 4 s";
+        } catch (Exception e) {
+            return "failed (" + e.getClass().getSimpleName() + ")";
+        } finally {
+            if (s != null) s.close();
+        }
+    }
+
+    /** What a public DNS-over-HTTPS server says the address of [host] is (a network that blocks a site often lies to the phone's own DNS). */
+    static String dohCheck(final String host) {
+        long t0 = System.nanoTime();
+        try {
+            String ip = within(8000, () -> resolveOverHttps(host));
+            return ip == null ? "no answer" : ip + " (" + msSince(t0) + " ms)";
+        } catch (TimeoutException e) {
+            return "no answer in 8 s";
+        } catch (Exception e) {
+            return "failed (" + brief(e) + ")";
+        }
+    }
+
+    /**
+     * A TLS handshake with [host] (its name in the handshake, so the certificate is checked for it), to the address the
+     * phone's DNS gives or, with [viaDoh], to the one a DNS-over-HTTPS server gives. A block that works on the name shows
+     * as a failing handshake on the first and a working one on the second; a block that reads the name in the handshake
+     * fails both.
+     */
+    static String tlsCheck(final String host, final boolean viaDoh) {
+        final long t0 = System.nanoTime();
+        final String[] at = {""};
+        try {
+            return within(2L * tlsStepMs + 9000, () -> {
+                String ip = viaDoh ? resolveOverHttps(host) : InetAddress.getByName(host).getHostAddress();
+                if (ip == null) return "skipped (DNS-over-HTTPS gave no address)";
+                at[0] = ip;
+                Socket plain = new Socket();
+                SSLSocket s = null;
+                try {
+                    plain.connect(new InetSocketAddress(InetAddress.getByName(ip), sitePort), tlsStepMs);
+                    plain.setSoTimeout(tlsStepMs);
+                    // layered on the connection, so the handshake carries the site's name (not the address) and the chain is checked by the system
+                    s = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(plain, host, sitePort, true);
+                    s.setSoTimeout(tlsStepMs);
+                    s.startHandshake();
+                    SSLSession session = s.getSession();
+                    Certificate[] chain = session.getPeerCertificates();
+                    if (chain.length > 0 && chain[0] instanceof X509Certificate && !certCovers((X509Certificate) chain[0], host)) {
+                        String who = ((X509Certificate) chain[0]).getSubjectX500Principal().getName();
+                        return ip + " handshake done, but the certificate is for " + (who.length() > 60 ? who.substring(0, 60) : who) + ", not " + host;
+                    }
+                    return ip + " handshake ok (" + session.getProtocol() + ", " + msSince(t0) + " ms)";
+                } finally {
+                    try {
+                        if (s != null) s.close();
+                        else plain.close();
+                    } catch (IOException ignored) {
+                        // nothing to do
+                    }
+                }
+            });
+        } catch (TimeoutException e) {
+            return (at[0].isEmpty() ? "" : at[0] + " ") + "no answer in time";
+        } catch (Exception e) {
+            return (at[0].isEmpty() ? "" : at[0] + " ") + "failed (" + brief(e) + ")";
+        }
+    }
+
+    /** True when the certificate names [host] among its DNS names (a "*." name stands for exactly one label). */
+    static boolean certCovers(X509Certificate c, String host) {
+        try {
+            Collection<List<?>> names = c.getSubjectAlternativeNames();
+            if (names == null) return false;
+            String h = host.toLowerCase(Locale.ROOT);
+            for (List<?> n : names) {
+                if (n.size() < 2 || !Integer.valueOf(2).equals(n.get(0)) || !(n.get(1) instanceof String)) continue;
+                String p = ((String) n.get(1)).toLowerCase(Locale.ROOT);
+                if (p.equals(h)) return true;
+                int dot = h.indexOf('.');
+                if (p.startsWith("*.") && dot > 0 && h.substring(dot + 1).equals(p.substring(2))) return true;
+            }
+        } catch (CertificateParsingException e) {
+            // unreadable names: not covered
+        }
+        return false;
+    }
+
+    /** An exception as one short phrase: its name and the start of its message. */
+    private static String brief(Throwable e) {
+        String m = e.getMessage();
+        return e.getClass().getSimpleName() + (m == null || m.isEmpty() ? "" : ": " + (m.length() > 70 ? m.substring(0, 70) : m));
+    }
+
+    private static String hostPart(String target) {
+        int c = target.lastIndexOf(':');
+        return c > 0 ? target.substring(0, c) : target;
+    }
+
+    private static int portPart(String target) {
+        int c = target.lastIndexOf(':');
+        try {
+            return c > 0 ? Integer.parseInt(target.substring(c + 1)) : 443;
+        } catch (NumberFormatException e) {
+            return 443;
+        }
+    }
+
     /* ---------- HTTP ---------- */
 
     private static Response send(String method, String url, Client c, String bearer, String json) throws IOException {
         try {
             return sendOnce(method, url, null, c, bearer, json);
-        } catch (UnknownHostException e) {
-            if (!dohFallback) throw e;
+        } catch (IOException first) {
+            if (!dohFallback) throw first;
+            // A network that blocks a site often answers its DNS question with a wrong address, which fails later (in TLS or
+            // as a time-out) instead of in the lookup. So any failure gets one more try, with the address a public
+            // DNS-over-HTTPS server gives, when that differs from what the phone's own DNS says.
             String host = hostOf(url);
             String ip = resolveOverHttps(host);
-            if (ip == null) throw new IOException("the phone's DNS does not know " + host + " and DNS-over-HTTPS did not help");
-            WarpLog.add("the phone's DNS does not know " + host + "; using " + ip + " from DNS-over-HTTPS");
+            boolean dnsMissing = first instanceof UnknownHostException;
+            if (ip == null) {
+                if (dnsMissing) throw new IOException("the phone's DNS does not know " + host + " and DNS-over-HTTPS did not help");
+                throw first;
+            }
+            if (!dnsMissing && systemKnows(host, ip)) throw first; // the same address again would fail the same way
+            WarpLog.add((dnsMissing ? "the phone's DNS does not know " + host : first.getClass().getSimpleName() + " reaching " + host)
+                    + "; trying " + ip + " from DNS-over-HTTPS");
             return sendOnce(method, url, ip, c, bearer, json);
         }
+    }
+
+    /** True when the phone's own DNS gives [ip] among the addresses of [host] (false when it gives none in time). */
+    private static boolean systemKnows(final String host, String ip) {
+        try {
+            InetAddress[] all = within(4000, new Callable<InetAddress[]>() {
+                @Override
+                public InetAddress[] call() throws Exception {
+                    return InetAddress.getAllByName(host);
+                }
+            });
+            for (InetAddress a : all) {
+                if (ip.equals(a.getHostAddress())) return true;
+            }
+        } catch (Exception ignored) {
+            // no answer: it does not know it
+        }
+        return false;
     }
 
     private static Response sendOnce(String method, String url, String ip, Client c, String bearer, String json) throws IOException {

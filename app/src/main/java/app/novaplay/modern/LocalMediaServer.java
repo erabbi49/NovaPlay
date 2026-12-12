@@ -110,7 +110,8 @@ final class LocalMediaServer {
      */
     String register(String url) {
         if (url == null || url.length() > 4096
-                || !(url.regionMatches(true, 0, "http://", 0, 7) || url.regionMatches(true, 0, "https://", 0, 8))) {
+                || !(url.regionMatches(true, 0, "http://", 0, 7) || url.regionMatches(true, 0, "https://", 0, 8)
+                || url.startsWith("file:///"))) {
             return null;
         }
         synchronized (lock) {

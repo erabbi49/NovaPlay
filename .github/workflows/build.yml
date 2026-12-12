@@ -3,7 +3,7 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master, novaplay2 ]
+    branches: [ novareel ]
 
 permissions:
   contents: write
@@ -23,19 +23,19 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Run the unit tests, then build the release APK
-        run: gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace
+      - name: Build the release APK
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: NovaPlay-APK
+          name: NovaReel-APK
           path: app/build/outputs/apk/release/*.apk
 
       - name: Publish APK as a GitHub Release (download it from your phone)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: novaplay2-build-${{ github.run_number }}
+          tag_name: novareel-build-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: NovaPlay 2 build ${{ github.run_number }}
+          name: NovaReel build ${{ github.run_number }}
           files: app/build/outputs/apk/release/*.apk

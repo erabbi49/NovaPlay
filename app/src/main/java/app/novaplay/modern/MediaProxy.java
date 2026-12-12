@@ -15,21 +15,19 @@ import java.util.Set;
 /**
  * Fetches the site's video files the way the site's own player does.
  *
- * The video servers only hand a file to requests that look like they come from the site's own pages; anything
- * else gets a short "this video is only available at www.eporner.com" clip instead. A page that is loaded from the
- * app's assets sends no Referer at all, so the WebView's own request for the video is refused. For those requests
- * the WebView asks {@link #fetch}: it repeats the request natively with the site's Referer and the same browser
- * identity the page used, without the markers a WebView adds, and hands the bytes back, partial (Range) answers
- * included so seeking and buffering keep working.
+ * The video servers may only hand a file to requests that look like they come from the site's own pages. This
+ * repeats a request natively with the site's Referer and cookies and the same browser identity the page used,
+ * and hands the bytes back, partial (Range) answers included so seeking and buffering keep working.
  *
- * The player normally reaches this through {@link LocalMediaServer}, which gives it the video over plain HTTP; the
- * WebView's request interception is the way back when that server cannot be used.
+ * The player reaches this through {@link LocalMediaServer}, which gives it the video over plain HTTP. It is the
+ * fallback for when the page's own request for the video (which already carries the site's Referer, because the
+ * app's page is served from the site's own origin) is refused.
  */
 final class MediaProxy {
     /** What a visitor on the site's own pages sends as Referer. */
-    static final String SITE = "https://www.eporner.com/";
+    static final String SITE = SiteConfig.ROOT;
 
-    private static final String[] SITE_DOMAINS = {"eporner.com", "epcdn.com"};
+    private static final String[] SITE_DOMAINS = {SiteConfig.DOMAIN};
     private static final String[] MEDIA_EXT = {".mp4", ".m4v", ".mov", ".webm", ".m3u8", ".ts", ".m4s", ".mpd"};
 
     /** Source of the cookies the WebView holds for a URL. */

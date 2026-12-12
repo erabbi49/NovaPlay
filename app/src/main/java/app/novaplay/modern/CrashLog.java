@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
  * Keeps a note of what went wrong the last time the app closed unexpectedly, where the next start can show it.
  *
  * A phone gives no way to read an app's log, so without this a crash leaves nothing behind but the system's
- * "NovaPlay has stopped" box. The note holds the error with its stack trace, the app / Android / WebView versions and
+ * "NovaReel has stopped" box. The note holds the error with its stack trace, the app / Android / WebView versions and
  * the end of the video connection log, and never a full web address (see {@link #clean}).
  */
 final class CrashLog {
@@ -299,7 +299,7 @@ final class CrashLog {
         File d = dir;
         if (d == null) return;
         StringBuilder sb = new StringBuilder(4096);
-        sb.append("NovaPlay problem report\n");
+        sb.append("NovaReel problem report\n");
         sb.append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(new Date())).append('\n');
         sb.append(env);
         Runtime rt = Runtime.getRuntime();
@@ -355,9 +355,9 @@ final class CrashLog {
         try {
             PackageInfo pi = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
             long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
-            sb.append("app: NovaPlay ").append(pi.versionName).append(" (").append(code).append(")\n");
+            sb.append("app: NovaReel ").append(pi.versionName).append(" (").append(code).append(")\n");
         } catch (Throwable ignored) {
-            sb.append("app: NovaPlay\n");
+            sb.append("app: NovaReel\n");
         }
         sb.append("device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(", Android ")
                 .append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");

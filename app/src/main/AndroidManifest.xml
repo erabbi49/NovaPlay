@@ -12,7 +12,7 @@
         android:allowBackup="true"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="NovaPlay"
+        android:label="NovaReel"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
 

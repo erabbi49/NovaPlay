@@ -26,14 +26,14 @@ public class PlayService extends Service {
             nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW));
         }
         String title = intent == null ? null : intent.getStringExtra("t");
-        if (title == null || title.isEmpty()) title = "NovaPlay";
+        if (title == null || title.isEmpty()) title = "NovaReel";
         Intent open = new Intent(this, MainActivity.class);
         open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setContentTitle(title)
-                .setContentText("Playing in NovaPlay")
+                .setContentText("Playing in NovaReel")
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentIntent(pi)
                 .setOngoing(true)

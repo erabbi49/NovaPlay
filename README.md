@@ -1,31 +1,61 @@
-# NovaPlay 2
+# NovaReel
 
-YouTube-style app for eporner. A small native Android shell (WebView, downloads, picture-in-picture,
-background play, ad blocking) hosts the whole UI, which is plain HTML/CSS/JS.
+A Netflix-style Android app for https://www.freepornvideos.xxx/. A small native shell (WebView, downloads,
+picture-in-picture, background play, ad blocking) hosts the whole UI, which is plain HTML/CSS/JS. The app reads the
+site's own pages, so everything the site has is in the app: Latest / Popular / Top rated, tags, models, channels,
+networks, search, numbered pages, sort links, comments, related videos.
+
+- Videos play inside every list (Home, tag, model, channel, search, related): muted, one at a time, the one in view.
+  A small play icon on each card starts it in place (the icon hides while it plays), a draggable seek bar and
+  mute / pause sit on the card. Pressing the card opens the player and keeps it playing.
+- The player page keeps the video on top and the related videos endless below it; the player's controls are small
+  borderless icons that do not cover the picture.
+- Search suggests models and channels first, then tags, while you type, and opens that page directly.
+- Lists show page numbers (1 2 3 ... last, "Go to page...") like the site, or load endlessly (Settings > Lists).
+- My List, Following (models / channels / tags), History with resume, Downloads (in-app, play offline).
+- Built-in ad and tracker blocking by host list. No VPN is included; if the site is blocked by your network, use
+  Private DNS or a VPN app of your own.
+- The 18+ confirmation appears on first launch.
 
 ## Get the APK (GitHub, no PC tools needed)
-1. Create a new GitHub repository and upload everything in this folder. Keep the folder structure and
-   include the hidden `.github` folder.
-2. Open the **Actions** tab, pick **Build APK**, press **Run workflow**.
-3. When it finishes, download the **NovaPlay-APK** artifact (a zip) and install the `.apk` inside.
-   Every build uses the same signing key, so new builds install over old ones.
+Every push to the `novareel` branch builds and publishes an APK: open **Releases**, take the newest
+**NovaReel build N** and install the `.apk`. Builds are signed with one fixed key, so new builds install over old ones.
+Or open the **Actions** tab, pick **Build APK** and press **Run workflow**.
 
 ## Build locally
 Open this folder in Android Studio and run Build > Build APK(s), or run `gradle assembleRelease`
-(JDK 17, Android SDK 34).
+(JDK 17, Android SDK 34, Gradle 8.9). There are no libraries to download.
 
 ## Where things are
-- `app/src/main/assets/ui/`   the whole UI (`index.html`, `style.css`, `app.js`)
-- `app/src/main/assets/hosts.txt`   ad and tracker hosts, derived from EasyList, EasyPrivacy and uBlock Origin filter lists
-- `app/src/main/java/app/novaplay/modern/`   the native shell
+- `app/src/main/assets/ui/` the whole UI: `index.html`, `style.css`, and `core.js` (saved data, bridge, navigation),
+  `site.js` (reads the site's pages), `cards.js` (cards, lists, pager), `player.js` (in-list autoplay and the player),
+  `watch.js` (player page), `pages.js` (Home, Browse, entity pages, Library, Settings), `search.js`, `app.js`
+- `app/src/main/assets/hosts.txt` ad and tracker hosts, derived from EasyList, EasyPrivacy and uBlock Origin lists
+- `app/src/main/java/app/novaplay/modern/` the native shell (the package keeps the name of the app this one grew from)
+- `tests/` checks that run without the site or a phone (see `tests/README.md`)
 
 ## Notes
-- Video lists come from the public eporner API. Stream links are read from the video page the same way the
-  site's own player does. If that ever stops working, tap "Use web player" on the error screen.
-- The 18+ confirmation appears on first launch.
-- The site's video servers only hand a file to requests that look like they come from the site's own pages (anything else gets a short "only available at ..." clip). `MediaProxy.java` fetches the video files itself with the site's Referer. `LocalMediaServer.java` is a small HTTP server on 127.0.0.1 that hands those files to the player, Range requests included, so playing, seeking and buffering behave like they do on a normal web page. If a video still turns out to be that short clip, the app opens the site's own player for it.
-- If a video won't load, Settings > Video connection log shows what the connection did (host names, byte ranges and sizes only); "Copy log" / "Share log" send it as text.
-- If the app stops unexpectedly, `CrashLog.java` writes down what happened (the error, app / Android / WebView versions, the end of the video log; web addresses are cut down to their host). The next start shows it in a sheet with Copy / Share / Delete, and Settings > Problem report keeps the last one. On Android 11+ it also reports what the system recorded about a native crash or a memory kill. If the page's own process dies, the app builds the page again instead of closing.
-- `LocalMediaServer.java` threads follow one rule: a thread that does not read a stream never closes it (the platform's HTTP client throws unchecked exceptions when that happens, which used to end the app when the player seeked). The watcher thread only cuts the connection (`MediaProxy.Reply.abort()`); the thread that serves the connection releases the stream.
-- Lists (Home, search, tags, Following) are endless: the first page is drawn at once and the next pages are added under it while you scroll (`listPage()` in `app.js`; the page numbers stay under the list, and jump to a page still works). After 8 pages added by scrolling alone a "Load more videos" button asks first; a page that fails shows a retry button instead of being asked for again and again. Going back to a list that was scrolled through brings its pages back (up to 12), then the place in it.
-- Built-in Cloudflare WARP (what the 1.1.1.1 app does), for networks where the site does not load: Settings > Connection > Cloudflare WARP (1.1.1.1). The first time, `WarpApi.java` registers the phone with Cloudflare (the same free WARP account the 1.1.1.1 app makes; the account and the private key stay in the app's no-backup storage, `WarpStore.java`), then `WgEngine.java` brings up a WireGuard tunnel (the official `com.wireguard.android:tunnel` library, which runs wireguard-go and Android's VpnService) and `WarpController.java` checks `https://1.1.1.1/cdn-cgi/trace` (`warp=on`) before it says "Connected". It tries Cloudflare's UDP ports 2408, 500, 4500 and 1701 in turn, because some providers block some of them. The system's VPN question appears once. By default only NovaPlay's own traffic goes through WARP; Settings > WARP details > "Cover the whole phone" sends everything through it (needed for the system's download manager, which runs outside the app). Android allows one VPN at a time, so this replaces another VPN app while it is on. WARP is brought back up at app start when it was left on. An error screen that cannot load videos shows a "Turn on WARP" button and loads again by itself when WARP connects. Settings > WARP details has Copy / Share log (`WarpLog.java`: events and ports only, never keys) and "Reset WARP account". When WARP does not connect, the log says where it stopped: whether Cloudflare could be registered, whether a WireGuard handshake ever came back on each port (`WgEngine.stats()`), and a network check (`WarpApi.diagnose()`: DNS names, TCP to Cloudflare, and a QUIC probe on UDP 443, which tells a network that blocks WireGuard from one that blocks everything). "Run network check" runs that check on demand. If a name is poisoned by the network, the registration retries once with the address a DNS-over-HTTPS server gives.
+- The app's pages are served by the shell from `https://www.freepornvideos.xxx/__nova/` (never from the network), so
+  the page's requests to the site are same-origin: they carry the site's cookies and Referer and need no CORS
+  permission. A request for anything else under the site's host goes to the network as usual.
+- `site.js` does not rely on fixed markup. Cards, pagers, entity lists, the watch page's video addresses (including the
+  site's obfuscated `function/0/` addresses), related videos and comments are found by structure and by the site's
+  usual class names, with several fallbacks. Settings > Help > Page report lists what the app found on the pages it
+  opened (counts, pager style, video sources, anything missing), which is what to send when something does not show.
+- The site's video servers may hand a file only to requests that look like they come from the site's pages.
+  `MediaProxy.java` repeats such a request natively with the site's Referer and cookies; `LocalMediaServer.java` is a
+  small HTTP server on 127.0.0.1 that gives the result to the player (Range requests included, so seeking works).
+  If a video turns out to be the site's short placeholder clip the player says so and offers "Find the video" (loads
+  the site's page out of sight and watches for the address its own player uses) or "Open on the site".
+- If the site shows a browser check (Cloudflare) the app says so and "Open the site" shows the real site in a window of
+  its own; when it is closed the page reloads. The site's cookies are shared with the app.
+- Downloads use Android's download manager into the app's own folder (`Android/data/app.novareel.player/files/Movies`);
+  `LocalFile.java` serves a finished download to the player like a web server would, and only from that folder.
+- If the app stops unexpectedly, `CrashLog.java` writes down what happened; the next start shows it in a sheet with
+  Copy / Share / Delete, and Settings > Help keeps the last one. If the page's own process dies, the page is built
+  again instead of closing the app. Settings > Help > Video log shows what the video connection did.
+- `LocalMediaServer.java` threads follow one rule: a thread that does not read a stream never closes it (the
+  platform's HTTP client throws unchecked exceptions when that happens). The watcher thread only cuts the connection
+  (`MediaProxy.Reply.abort()`); the thread that serves the connection releases the stream.
+- The saved data (My List, history, settings) lives in the page's local storage for the site's origin. The real site,
+  when opened in its own window, shares that origin.

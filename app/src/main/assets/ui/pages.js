@@ -602,7 +602,7 @@
     if (!s) { s = h('small'); NR.$('.rt', row).appendChild(s); }
     s.textContent = text;
   }
-  function group(title, rows) { return h('section.sgrp', h('h2', title), h('div.rows', rows)); }
+  function group(title, rows) { return h('section.sgrp', h('h2', title), h('div.rows', rows.filter(Boolean))); }
   var Q_FEED = [{ value: '240', label: '240p (saves data)' }, { value: '360', label: '360p' }, { value: '480', label: '480p' }, { value: '720', label: '720p' }];
   var Q_WATCH = [{ value: 'best', label: 'Best available' }, { value: '1080', label: '1080p' }, { value: '720', label: '720p' }, { value: '480', label: '480p' }, { value: '360', label: '360p' }];
   function qLabel(v) { return v === 'best' ? 'Best' : v + 'p'; }
@@ -666,6 +666,7 @@
         srow({ icon: 'refresh', label: 'Refresh pages', sub: 'Forget what was loaded so far', fn: function () { Site.forget(); NR.toast('Pages will load fresh'); } })
       ]),
       group('Help', [
+        NR.feedbackReady() ? srow({ icon: 'chat', label: 'Send feedback', sub: 'Tell us what works and what does not', fn: function () { NR.openFeedback({ source: 'settings' }); } }) : null,
         srow({ icon: 'info', label: 'Page report', sub: 'Shows what the app found on the site’s pages. Send it when something is missing', fn: function () { NR.reportSheet(); } }),
         srow({ icon: 'net', label: 'Video log', sub: 'What the video connection did lately', fn: function () { NR.Sheet.text('Video log', N.mediaLog() || '(empty)'); } }),
         srow({ icon: 'lock', label: 'Last problem report', sub: 'Written when the app had a problem', fn: function () {
@@ -690,17 +691,26 @@
     var info = N.json('appInfo') || {};
     var head = ['NovaReel ' + (info.version || '?') + (info.code ? ' (' + info.code + ')' : ''), info.net || ('browser ' + G.navigator.userAgent),
       'cookies: ' + (N.cookieNames() || 'none'), 'settings: ' + JSON.stringify(D.set), 'names: ' + JSON.stringify(Site.indexCounts())].join('\n');
-    var pre = h('pre.rep'), body, txt = '';
+    var pre = h('pre.rep'), body, txt = '', ready = false;
     function set(t) { txt = t; pre.textContent = t; }
     set(head + '\n\nChecking the site… this can take a minute.\n\n— log —\n' + Site.logText());
+    var fbBtn = NR.feedbackReady() ? h('button.btn.ghost', { type: 'button', disabled: true, onclick: function () {
+      if (!ready) return;
+      NR.Sheet.close();
+      NR.openFeedback({ source: 'report', attach: txt, kind: 'problem' });
+    } }, 'Send feedback') : null;
     body = h('div.repbox', pre, h('div.btnrow',
       h('button.btn', { type: 'button', onclick: function () { N.copy(txt); NR.toast('Copied'); } }, 'Copy'),
-      h('button.btn.ghost', { type: 'button', onclick: function () { N.share(txt); } }, 'Share')));
+      h('button.btn.ghost', { type: 'button', onclick: function () { N.share(txt); } }, 'Share'),
+      fbBtn));
+    function finished() { ready = true; if (fbBtn) fbBtn.disabled = false; }
     NR.Sheet.show({ title: 'Page report', sub: 'Send this if something is missing or does not load', body: body });
     Site.report(paths || []).then(function (r) {
       set(head + '\n\n' + r + '\n\n— log —\n' + Site.logText() + '\n\n— video —\n' + N.mediaLog());
+      finished();
     }, function (e) {
       set(head + '\n\nThe check failed: ' + (e && e.message) + '\n\n— log —\n' + Site.logText() + '\n\n— video —\n' + N.mediaLog());
+      finished();
     });
   };
 })(window);

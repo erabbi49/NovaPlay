@@ -44,13 +44,12 @@
     var c = N.json('crashReport');
     if (!c || !c.fresh) return;
     N.crashSeen();
-    NR.Sheet.show({
-      title: 'NovaReel had a problem last time', sub: 'A report was saved. It helps to fix the problem.',
-      rows: [
-        { icon: 'info', label: 'View the report', fn: function () { NR.Sheet.text('Problem report', c.text); }, keep: true },
-        { icon: 'close', label: 'Not now' }
-      ]
-    });
+    var rows = [{ icon: 'info', label: 'View the report', fn: function () { NR.Sheet.text('Problem report', c.text); }, keep: true }];
+    if (NR.feedbackReady()) {
+      rows.push({ icon: 'chat', label: 'Send feedback', sub: 'Tell us what happened', fn: function () { NR.openFeedback({ source: 'crash', attach: c.text, kind: 'problem' }); } });
+    }
+    rows.push({ icon: 'close', label: 'Not now' });
+    NR.Sheet.show({ title: 'NovaReel had a problem last time', sub: 'A report was saved. It helps to fix the problem.', rows: rows });
   }
 
   function boot() {

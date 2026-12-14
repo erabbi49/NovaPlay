@@ -2,7 +2,7 @@
 // Every call is recorded in window.__nn.calls so the tests can look at what the app asked the shell to do.
 (function () {
   var st = window.__nn = {
-    calls: [], downloads: [], nextId: 100, playing: false, pipCalls: 0, sniffs: [],
+    calls: [], downloads: [], nextId: 100, playing: false, pipCalls: 0, sniffs: [], feedback: [],
     on: function (name) { return st.calls.filter(function (c) { return c[0] === name; }); },
     last: function (name) { var l = st.on(name); return l.length ? l[l.length - 1].slice(1) : null; }
   };
@@ -41,6 +41,17 @@
       return id;
     },
     downloads: function () { return JSON.stringify(st.downloads); },
+    // feedback: window.__fbReady = false hides it (the public build); window.__fbMode = 'ok' | 'offline' | 'failed' | 'refuse:wait' ... picks the answer
+    feedbackReady: function () { return window.__fbReady !== false; },
+    sendFeedback: function (json) {
+      rec('sendFeedback', arguments);
+      var p = JSON.parse(json);
+      st.feedback.push(p);
+      var mode = window.__fbMode || 'ok';
+      if (mode.indexOf('refuse:') === 0) return mode.slice(7);
+      setTimeout(function () { if (window.__onFeedback) window.__onFeedback(p.id, mode === 'ok', mode === 'ok' ? '' : mode); }, window.__fbDelay || 400);
+      return '';
+    },
     removeDownload: function (id) { rec('removeDownload', arguments); st.downloads = st.downloads.filter(function (d) { return d.id !== String(id); }); }
   };
 })();

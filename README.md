@@ -17,6 +17,21 @@ networks, search, numbered pages, sort links, comments, related videos.
   Private DNS or a VPN app of your own.
 - The 18+ confirmation appears on first launch.
 
+## Feedback (only in a build that has the mail login)
+Settings > Help > Send feedback is a short form: what it is about (problem, idea, other), the message, an optional
+contact, and whether to send technical details. The app sends it in the background; the person only sees "sent" or
+"could not send". The page report and the "NovaReel had a problem" notice have a Send feedback button too.
+- `SmtpClient.java` is a small SMTP client (TLS on port 465, the server's certificate and name are checked),
+  `FeedbackEmail.java` builds a mobile-friendly HTML mail with a plain-text copy, `FeedbackMail.java` is the Android part
+  (at most 12 a day and one every 20 seconds; phone, Android, screen and network are added), and `assets/mail/banner.png`
+  is the picture at the top of the mail.
+- The mail login is not in this repository. `app/build.gradle` reads `NR_FB_USER`, `NR_FB_TO` and `NR_FB_PASSWORD` from
+  the environment of the build and writes them into `BuildConfig`. Without them (the workflow in this repository) the
+  app has no feedback form at all: every way into it is hidden.
+- The password can be read out of an APK that has it, so such an APK stays private. If one gets out, revoke the app
+  password.
+- `python3 tests/mail/run.py` checks the mail and the SMTP part without a phone (see `tests/README.md`).
+
 ## Get the APK (GitHub, no PC tools needed)
 Every push to the `novareel` branch builds and publishes an APK: open **Releases**, take the newest
 **NovaReel build N** and install the `.apk`. Builds are signed with one fixed key, so new builds install over old ones.
@@ -29,7 +44,7 @@ Open this folder in Android Studio and run Build > Build APK(s), or run `gradle 
 ## Where things are
 - `app/src/main/assets/ui/` the whole UI: `index.html`, `style.css`, and `core.js` (saved data, bridge, navigation),
   `site.js` (reads the site's pages), `cards.js` (cards, lists, pager), `player.js` (in-list autoplay and the player),
-  `watch.js` (player page), `pages.js` (Home, Browse, entity pages, Library, Settings), `search.js`, `app.js`
+  `watch.js` (player page), `pages.js` (Home, Browse, entity pages, Library, Settings), `search.js`, `feedback.js`, `app.js`
 - `app/src/main/assets/hosts.txt` ad and tracker hosts, derived from EasyList, EasyPrivacy and uBlock Origin lists
 - `app/src/main/java/app/novaplay/modern/` the native shell (the package keeps the name of the app this one grew from)
 - `tests/` checks that run without the site or a phone (see `tests/README.md`)

@@ -937,6 +937,35 @@ public class MainActivity extends Activity {
             CrashLog.clear();
         }
 
+        /** True when this build can take feedback (a private build has a mail login, the public one has none). */
+        @JavascriptInterface
+        public boolean feedbackReady() {
+            return FeedbackMail.configured();
+        }
+
+        /**
+         * Sends feedback ({"id","kind","message","contact","tech","source"}) in the background. Returns "" when it started;
+         * the result follows through window.__onFeedback(id, ok, code). Otherwise it returns at once "off", "bad", "busy",
+         * "wait" or "limit".
+         */
+        @JavascriptInterface
+        public String sendFeedback(String json) {
+            return FeedbackMail.submit(MainActivity.this, json, new FeedbackMail.Done() {
+                @Override
+                public void done(final String id, final boolean ok, final String code) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (web != null) {
+                                web.evaluateJavascript("window.__onFeedback&&window.__onFeedback(" + JSONObject.quote(id == null ? "" : id)
+                                        + "," + ok + "," + JSONObject.quote(code == null ? "" : code) + ")", null);
+                            }
+                        }
+                    });
+                }
+            });
+        }
+
         @JavascriptInterface
         public void copy(final String text) {
             runOnUiThread(new Runnable() {

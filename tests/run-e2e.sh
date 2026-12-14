@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/e2e" || exit 1
 out=$(mktemp) || exit 1
 trap 'rm -f "$out"' EXIT
-for t in t1-smoke t2-inline t3-watch t4-pages t5-search t6-library t7-errors t8-browse t9-hls; do
+for t in t1-smoke t2-inline t3-watch t4-pages t5-search t6-library t7-errors t8-browse t9-hls t10-feedback; do
   echo "=== $t"
   node "$t.js" > "$out" 2>&1
   rc=$?

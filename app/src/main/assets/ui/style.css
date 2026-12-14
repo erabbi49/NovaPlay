@@ -383,3 +383,32 @@ body.pip .pb-ctl { display: none; }
 .wr { margin-top: 10px; padding-top: 14px; box-shadow: 0 -6px 0 var(--bg2); }
 .wrh { padding: 0 12px 10px; font-size: 17px; font-weight: 700; }
 .wsk { padding: 10px 12px; }
+
+/* ---------- feedback page ---------- */
+.fb { max-width: 560px; margin: 0 auto; padding: 8px 18px calc(40px + var(--sab)); }
+.fb h2 { font-size: 23px; font-weight: 800; letter-spacing: -.3px; margin: 10px 0 4px; }
+.fbsub { color: var(--fg2); font-size: 14.5px; line-height: 1.45; margin: 0 0 6px; }
+.fbl { margin: 20px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: var(--fg2); }
+.fb .chips { padding: 0; }
+.fbin { display: block; width: 100%; border: 1.5px solid transparent; outline: 0; border-radius: 14px; background: var(--bg3); color: var(--fg); padding: 13px 14px; font: inherit; font-size: 16px; line-height: 1.45; -webkit-user-select: text; user-select: text; -webkit-appearance: none; appearance: none; }
+textarea.fbin { min-height: 152px; resize: none; }
+.fbin:focus { border-color: var(--ac); background: var(--bg2); }
+.fbin::placeholder { color: var(--fg3); }
+.fbin:disabled { opacity: .6; }
+.fbc { display: flex; justify-content: space-between; gap: 12px; min-height: 20px; margin-top: 6px; font-size: 12.5px; color: var(--fg3); }
+.fbh.bad, .fbk.bad { color: #ff7a90; }
+.fbnote { margin: 8px 2px 0; font-size: 12.5px; line-height: 1.4; color: var(--fg3); }
+.fbtog { margin-top: 18px; border-radius: 14px; background: var(--bg2); overflow: hidden; }
+.fbtog .row { align-items: flex-start; padding: 14px 16px; }
+.fbtog .row .sw { margin-top: 2px; }
+.fbsend { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; height: 52px; margin-top: 20px; border-radius: 26px; background: var(--ac); color: #fff; font-size: 16px; }
+.fbsend b { font-weight: 700; }
+.fbsend:active { opacity: .85; }
+.fbsend:disabled { opacity: .6; }
+.fbsl svg.i { width: 20px; height: 20px; }
+.fberr { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: rgba(255, 84, 112, .13); color: #ff8ea1; font-size: 14px; line-height: 1.4; }
+.fbdone { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 70px; }
+.fbok { width: 76px; height: 76px; border-radius: 50%; background: var(--ac); color: #fff; display: flex; align-items: center; justify-content: center; margin-bottom: 18px; box-shadow: 0 10px 30px rgba(225, 29, 72, .35); }
+.fbok svg.i { width: 40px; height: 40px; }
+.fbdone .fbsend { max-width: 280px; margin-top: 28px; }
+.btn:disabled { opacity: .5; }
